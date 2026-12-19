@@ -2,6 +2,8 @@
 
 One brief, several AI models, results side by side on GitHub Pages. One model implements the brief, another reviews the implementation as a senior engineer would.
 
+[![tests](https://github.com/cichockimc/model-fool-around/actions/workflows/tests.yml/badge.svg)](https://github.com/cichockimc/model-fool-around/actions/workflows/tests.yml)
+
 - Live site: https://cichockimc.github.io/model-fool-around/
 - Source: https://github.com/cichockimc/model-fool-around
 
@@ -24,15 +26,29 @@ Planned for comparison, not started: Sonnet, Codex.
 | `reviews/<reviewer>-on-<model>.md` | A review of `<model>/` against `BRIEF.md`, written by `<reviewer>`. |
 | `docs/PROCESS.md` | How a round runs: adding an implementation, commissioning a review, comparison rules. |
 | `docs/PAGES.md` | How the site is published and how to check a deploy. |
+| `docs/TESTING.md` | What the tests cover, how to run them, what they do not cover. |
+| `tests/` | Tests. `brief.*` files run against every implementation, `opus.*` files against `opus/` only. |
+| `package.json`, `package-lock.json` | Test tooling only (Playwright). The pages do not use them. |
+| `.github/workflows/tests.yml` | Runs the tests on every push to `main` and on pull requests. |
 
 ## Running locally
 
 There is nothing to install or build. Open `index.html` or `opus/index.html` directly in a browser. `opus/index.html` was checked this way (loaded from a `file://` URL in Chrome) and runs without console errors.
 
+## Tests
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+```
+
+34 tests: 32 pass, 2 are `todo` tests that record open problems from the review. Details in [docs/TESTING.md](docs/TESTING.md).
+
 ## Changing things
 
 - New implementation or review: follow [docs/PROCESS.md](docs/PROCESS.md).
-- Publishing: every push to `main` redeploys the site. Details in [docs/PAGES.md](docs/PAGES.md).
+- Publishing: every push to `main` redeploys the site, whether or not the tests pass. Details in [docs/PAGES.md](docs/PAGES.md).
 - `BRIEF.md` must not change once a round has an implementation. A changed brief is a new round.
 
 ## History
@@ -45,3 +61,4 @@ There is nothing to install or build. Open `index.html` or `opus/index.html` dir
 | 2026-12-19 | `c06051a` | Review linked from `index.html` and this README |
 | 2026-12-19 | `91ecbc0` | Documentation: this README, `docs/`, `opus/README.md` |
 | 2026-12-19 | `0762ce6` | Review translated from Polish to English; Polish original stays in history at `8e0890e` |
+| 2026-12-19 | `f59bdc5` | Tests and GitHub Actions workflow |

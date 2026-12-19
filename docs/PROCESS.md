@@ -30,7 +30,8 @@ In round 1 the implementer was Claude Opus 5.5 and the reviewer was Claude Fable
 
 4. Add the implementation to the status table in `README.md`.
 5. Optionally add `<model>/README.md` with technical notes. `opus/README.md` is the reference for what it covers.
-6. Commit, push to `main`, and confirm the deploy as described in [PAGES.md](PAGES.md).
+6. Run `npm test`. The `brief.*` tests pick up the new folder automatically and check the parts of the brief that do not depend on the implementation's internals. See [TESTING.md](TESTING.md).
+7. Commit, push to `main`, confirm the deploy as described in [PAGES.md](PAGES.md), and check that the `tests` workflow is green.
 
 Record what the implementer did and did not test. For `opus/`, the implementer stated that it had not tried the game on a real phone.
 
@@ -63,6 +64,13 @@ The round 1 review has these sections, and later reviews should keep them so rev
 8. Suggested order of fixes.
 
 Every claim is either measured, read from the code with a line reference, or marked as unverified. A review states the commit it looked at, because the implementation may change afterwards.
+
+## Tests for an implementation
+
+- The `brief.*` tests apply to every implementation without changes.
+- Rule-level tests (`tests/<model>.logic.test.mjs`, `tests/<model>.browser.test.mjs`) depend on the implementation's internal names and have to be written per model. `tests/opus.*` is the reference.
+- A problem found in a review can be recorded as a `todo` test in `tests/<model>.known-issues.test.mjs`. It documents the problem in executable form without turning CI red.
+- Tests are written by the reviewer or the owner, not by the implementer. They are not part of what is being compared.
 
 ## Comparison rules
 

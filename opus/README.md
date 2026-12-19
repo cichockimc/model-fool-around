@@ -147,7 +147,14 @@ Full evidence and line references are in the [review](../reviews/fable-on-opus.m
 3. The canvas is sized with `100vh` in CSS but with `window.innerHeight` in script (l. 10, 60). On Android Chrome with the address bar visible this may stretch the picture and cut off the "Length" label. Not confirmed on a device.
 4. Smaller items: duplicate bot names, no rank for a player outside the top rows, minimap without bodies, bot name labels unreadable when zoomed out.
 
-## What has been tested
+## Automated tests
+
+`tests/opus.logic.test.mjs`, `tests/opus.browser.test.mjs` and `tests/opus.known-issues.test.mjs`, plus the generic `tests/brief.*` files. They run in CI on every push. What they cover and what they do not is in [../docs/TESTING.md](../docs/TESTING.md). The two known-issue tests currently fail by design and are marked `todo`.
+
+## What has been tested by hand
+
+The checks below were done once during the review, before the automated tests existed.
+
 
 | Check | Result |
 |---|---|
