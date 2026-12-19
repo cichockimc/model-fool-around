@@ -1,0 +1,17 @@
+{
+  "name": "model-fool-around-tests",
+  "private": true,
+  "description": "Tests for the implementations in this repo. The pages themselves have no dependencies and no build step.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test:logic": "node --test tests/brief.static.test.mjs tests/opus.logic.test.mjs tests/opus.known-issues.test.mjs",
+    "test:browser": "node --test tests/brief.browser.test.mjs tests/opus.browser.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}
