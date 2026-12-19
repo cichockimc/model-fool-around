@@ -11,7 +11,7 @@ Brief: [BRIEF.md](BRIEF.md)
 | Wersja | Model | Rola |
 |---|---|---|
 | [opus/](opus/) | Claude Opus 5.5 | implementacja |
-| — | Claude Fable 5.2 | review (senior) |
+| [reviews/fable-on-opus.md](reviews/fable-on-opus.md) | Claude Fable 5.2 | review (senior) |
 
 Kolejne modele do porównania: Sonnet, Codex.
 
