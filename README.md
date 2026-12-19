@@ -13,8 +13,6 @@ One brief, several AI models, results side by side on GitHub Pages. One model im
 
 Planned for comparison, not started: Sonnet, Codex.
 
-The round 1 review is written in Polish. Everything else in the repo is in English.
-
 ## Repository layout
 
 | Path | What it is |
@@ -46,3 +44,4 @@ There is nothing to install or build. Open `index.html` or `opus/index.html` dir
 | 2026-12-19 | `8e0890e` | Round 1: Fable review of `opus/` |
 | 2026-12-19 | `c06051a` | Review linked from `index.html` and this README |
 | 2026-12-19 | `91ecbc0` | Documentation: this README, `docs/`, `opus/README.md` |
+| 2026-12-19 | next commit | Review translated from Polish to English; Polish original stays in history at `8e0890e` |
