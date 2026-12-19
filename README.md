@@ -45,3 +45,4 @@ There is nothing to install or build. Open `index.html` or `opus/index.html` dir
 | 2026-12-19 | `6f76ed4` | Round 1: brief, version index, `opus/` implementation |
 | 2026-12-19 | `8e0890e` | Round 1: Fable review of `opus/` |
 | 2026-12-19 | `c06051a` | Review linked from `index.html` and this README |
+| 2026-12-19 | `91ecbc0` | Documentation: this README, `docs/`, `opus/README.md` |
