@@ -81,4 +81,4 @@ Every claim is either measured, read from the code with a line reference, or mar
 
 ## Starting a new round
 
-Not done yet, so nothing here is established. Round 1 uses the repository root for `BRIEF.md` and the model folders. A second round will need its own brief and its own folders, and the layout for that is still to be decided.
+Round 2 (bmw-e39) put its brief and model folders under one round folder: `bmw-e39/BRIEF.md` and `bmw-e39/<model>/index.html`. The link back to the version list is `../../`. Round 1 stays in the repository root. The `brief.*` tests cover round 1 only; round 2 has no tests yet.

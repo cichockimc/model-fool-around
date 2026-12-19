@@ -12,6 +12,7 @@ One brief, several AI models, results side by side on GitHub Pages. One model im
 | Round | Brief | Implementation | Review |
 |---|---|---|---|
 | 1 · slither-lite | [BRIEF.md](BRIEF.md) | [opus/](opus/) by Claude Opus 5.5 ([play](https://cichockimc.github.io/model-fool-around/opus/), [technical notes](opus/README.md)) | [reviews/fable-on-opus.md](reviews/fable-on-opus.md) by Claude Fable 5.2 |
+| 2 · bmw-e39 | [bmw-e39/BRIEF.md](bmw-e39/BRIEF.md) | [bmw-e39/fable/](bmw-e39/fable/) by Claude Fable 5.2 ([view](https://cichockimc.github.io/model-fool-around/bmw-e39/fable/), [technical notes](bmw-e39/fable/README.md)) | none yet |
 
 Planned for comparison, not started: Sonnet, Codex.
 
@@ -23,6 +24,7 @@ Planned for comparison, not started: Sonnet, Codex.
 | `BRIEF.md` | The prompt every implementing model gets, word for word. |
 | `<model>/index.html` | One self-contained implementation: a single file, no build step, no external dependencies. Currently only `opus/`. |
 | `<model>/README.md` | Technical notes for that implementation. Currently only `opus/README.md`. |
+| `bmw-e39/` | Round 2. Its own `BRIEF.md` and one folder per model (`bmw-e39/fable/`). Nested one level down, so the round 1 `brief.*` tests do not pick it up. three.js is pasted into the page; it still makes no network requests. |
 | `reviews/<reviewer>-on-<model>.md` | A review of `<model>/` against `BRIEF.md`, written by `<reviewer>`. |
 | `docs/PROCESS.md` | How a round runs: adding an implementation, commissioning a review, comparison rules. |
 | `docs/PAGES.md` | How the site is published and how to check a deploy. |
