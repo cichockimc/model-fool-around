@@ -1,22 +1,47 @@
 # model-fool-around
 
-Zabawy z modelami. Ten sam brief, różne modele, wynik obok siebie na GitHub Pages.
+One brief, several AI models, results side by side on GitHub Pages. One model implements the brief, another reviews the implementation as a senior engineer would.
 
-Strona: https://cichockimc.github.io/model-fool-around/
+- Live site: https://cichockimc.github.io/model-fool-around/
+- Source: https://github.com/cichockimc/model-fool-around
 
-## Runda 1: slither-lite
+## Status
 
-Brief: [BRIEF.md](BRIEF.md)
+| Round | Brief | Implementation | Review |
+|---|---|---|---|
+| 1 · slither-lite | [BRIEF.md](BRIEF.md) | [opus/](opus/) by Claude Opus 5.5 ([play](https://cichockimc.github.io/model-fool-around/opus/), [technical notes](opus/README.md)) | [reviews/fable-on-opus.md](reviews/fable-on-opus.md) by Claude Fable 5.2 |
 
-| Wersja | Model | Rola |
+Planned for comparison, not started: Sonnet, Codex.
+
+The round 1 review is written in Polish. Everything else in the repo is in English.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `index.html` | The list of versions served at the site root. Hand-written static HTML, one row per implementation or review. |
+| `BRIEF.md` | The prompt every implementing model gets, word for word. |
+| `<model>/index.html` | One self-contained implementation: a single file, no build step, no external dependencies. Currently only `opus/`. |
+| `<model>/README.md` | Technical notes for that implementation. Currently only `opus/README.md`. |
+| `reviews/<reviewer>-on-<model>.md` | A review of `<model>/` against `BRIEF.md`, written by `<reviewer>`. |
+| `docs/PROCESS.md` | How a round runs: adding an implementation, commissioning a review, comparison rules. |
+| `docs/PAGES.md` | How the site is published and how to check a deploy. |
+
+## Running locally
+
+There is nothing to install or build. Open `index.html` or `opus/index.html` directly in a browser. `opus/index.html` was checked this way (loaded from a `file://` URL in Chrome) and runs without console errors.
+
+## Changing things
+
+- New implementation or review: follow [docs/PROCESS.md](docs/PROCESS.md).
+- Publishing: every push to `main` redeploys the site. Details in [docs/PAGES.md](docs/PAGES.md).
+- `BRIEF.md` must not change once a round has an implementation. A changed brief is a new round.
+
+## History
+
+| Date (UTC) | Commit | Change |
 |---|---|---|
-| [opus/](opus/) | Claude Opus 5.5 | implementacja |
-| [reviews/fable-on-opus.md](reviews/fable-on-opus.md) | Claude Fable 5.2 | review (senior) |
-
-Kolejne modele do porównania: Sonnet, Codex.
-
-## Struktura
-
-- `index.html` — lista wersji
-- `<model>/index.html` — jedna samodzielna implementacja, bez builda i zależności
-- `BRIEF.md` — prompt, który dostaje każdy model
+| 2026-12-19 | `636f846` | Initial commit |
+| 2026-12-19 | `6f76ed4` | Round 1: brief, version index, `opus/` implementation |
+| 2026-12-19 | `8e0890e` | Round 1: Fable review of `opus/` |
+| 2026-12-19 | `c06051a` | Review linked from `index.html` and this README |
