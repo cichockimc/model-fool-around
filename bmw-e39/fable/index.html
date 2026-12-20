@@ -74,8 +74,8 @@ const fRs = spline([[-2.52, .06], [-1.8, .06], [-1.5, .035], [.7, .035], [1.1, .
 function bodyParams(x) {
   let W = fW(x), yt = fYt(x), ys = fYs(x), yb = fYb(x), ym = 0.58, rs = fRs(x), rb = 0.07;
   const ef = X_F - x, er = x - X_R;
-  const sw = cap(ef / 0.46, 3.4) * cap(er / 0.36, 3.4);     // plan-view corners
-  const st = cap(ef / 0.20, 3.5) * cap(er / 0.09, 3);     // nose and tail, upper edge
+  const sw = cap(ef / 0.44, 3.6) * cap(er / 0.36, 3.4);     // plan-view corners
+  const st = cap(ef / 0.15, 4) * cap(er / 0.09, 3);     // nose and tail, upper edge
   const sb = cap(ef / 0.12, 3.5) * cap(er / 0.14, 3);     // nose and tail, lower edge
   const yN = ef < er ? 0.52 : 0.62;
   W *= sw; yt = yN + (yt - yN) * st; ys = yN + (ys - yN) * st; yb = yN - (yN - yb) * sb;
@@ -90,21 +90,44 @@ function quad(out, a, c, b, n, w) {           // quadratic Bezier a -> b, contro
   }
 }
 
+// Shape of one cross-section: side profile z(y) and deck profile y(z).
+function bodyShape(x) {
+  const P = bodyParams(x), wb = P.W * 0.93, ws = P.W * 0.965;
+  // shoulder crease a hand's width below the belt, from headlamp to tail lamp
+  const yc = P.ys - 0.115, k = Math.max(0, Math.min(1, (P.ys - P.ym - 0.15) / 0.1)), a = 0.3 * (P.W - ws);
+  const zSide = y => {
+    if (y < P.ym) return P.W - (P.W - wb) * sq((P.ym - y) / Math.max(1e-6, P.ym - P.yb));
+    const smooth = P.W - (P.W - ws) * sq((y - P.ym) / Math.max(1e-6, P.ys - P.ym));
+    if (k <= 0) return smooth;
+    const creased = y < yc ? P.W - a * sq((y - P.ym) / (yc - P.ym)) : P.W - a - (P.W - a - ws) * (y - yc) / (P.ys - yc);
+    return smooth + (creased - smooth) * k;
+  };
+  // bonnet: raised centre section, its edges run from the grille out to the screen pillars
+  const ef = X_F - x, fade = Math.max(0, Math.min(1, (x - 0.99) / 0.25)) * cap(ef / 0.15, 2);
+  const zc = 0.27 + 0.36 * Math.max(0, Math.min(1, (ef - 0.1) / 1.15));
+  const topY = z => P.yt - (P.yt - P.ys) * Math.pow(Math.min(1, z / Math.max(1e-6, ws)), 2.4)
+                   + (fade > 0 && z < zc ? 0.013 * fade * (1 - Math.pow(z / zc, 1.6)) : 0);
+  return { P, wb, ws, zSide, topY };
+}
 // Half cross-section (z >= 0) from the bottom centreline, round the side, to the top centreline.
 function bodySection(x) {
-  const P = bodyParams(x), pts = [];
-  const wb = P.W * 0.93, ws = P.W * 0.965;
-  const zSide = y => y < P.ym ? P.W - (P.W - wb) * sq((P.ym - y) / Math.max(1e-6, P.ym - P.yb))
-                              : P.W - (P.W - ws) * sq((y - P.ym) / Math.max(1e-6, P.ys - P.ym));
-  const topY = z => P.yt - (P.yt - P.ys) * Math.pow(Math.min(1, z / Math.max(1e-6, ws)), 2.4);
+  const { P, wb, ws, zSide, topY } = bodyShape(x), pts = [];
   for (let i = 0; i <= 8; i++) pts.push([(wb - P.rb) * i / 8, P.yb, 1]);
   quad(pts, [wb - P.rb, P.yb], [wb, P.yb], [zSide(P.yb + P.rb), P.yb + P.rb], 5, 3);
   const y0 = P.yb + P.rb, y1 = Math.max(y0, P.ys - P.rs);
-  for (let i = 1; i <= 16; i++) { const y = y0 + (y1 - y0) * i / 16; pts.push([zSide(y), y, 1]); }
+  for (let i = 1; i <= 32; i++) { const y = y0 + (y1 - y0) * i / 32; pts.push([zSide(y), y, 1]); }
   const ze = Math.max(0, ws - 1.4 * P.rs);
   quad(pts, [zSide(y1), y1], [ws, P.ys], [ze, topY(ze)], 7, 3);
-  for (let i = 1; i <= 14; i++) { const z = ze * (1 - i / 14); pts.push([z, topY(z), 1]); }
+  for (let i = 1; i <= 28; i++) { const z = ze * (1 - i / 28); pts.push([z, topY(z), 1]); }
   return pts;
+}
+function surfaceX(y, z) {              // x of the nose surface at height y, offset z
+  z = Math.abs(z); let lo = X_F - 0.6, hi = X_F;
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2, S = bodyShape(m), P = S.P;
+    if (y > P.yb && y < S.topY(Math.min(z, S.ws)) && z < S.zSide(Math.max(P.yb, Math.min(P.ys, y)))) lo = m; else hi = m;
+  }
+  return lo;
 }
 
 // ---------- greenhouse ----------
@@ -236,7 +259,7 @@ function uvFor(g, p) {
 }
 
 function buildBody() {
-  const grid = loft(stations(X_R, X_F, 0.03, true), bodySection, 60, true);
+  const grid = loft(stations(X_R, X_F, 0.03, true), bodySection, 80, true);
   const { pos } = grid, nV = pos.length / 3, flag = new Uint8Array(nV);
   for (let v = 0; v < nV; v++) {
     const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
@@ -250,6 +273,13 @@ function buildBody() {
     if (!flag[v] && x > -1.9 && x < 1.15 && y > 0.6) {                 // opening under the cabin
       const g = ghDims(x);
       if (Math.abs(z) < g.wb - 0.03 && ghSurfaceY(x, z) > y + 0.004) flag[v] = 2;
+    }
+  }
+  for (let v = 0; v < nV; v++) {                                       // arch lips: the skin swells out towards each opening
+    const z = pos[v * 3 + 2]; if (Math.abs(z) < 0.7) continue;
+    for (const ax of [AXLE, -AXLE]) {
+      const d = Math.hypot(pos[v * 3] - ax, pos[v * 3 + 1] - ARCH_Y);
+      if (d < ARCH_R + 0.07) pos[v * 3 + 2] += Math.sign(z) * 0.013 * sq(1 - Math.max(0, d - ARCH_R) / 0.07);
     }
   }
   const classify = (n, c) => {
@@ -266,17 +296,22 @@ function buildGreenhouse() {
   return buildGeometry(grid, null, n => n[1] > 0.8 * Math.abs(n[2]) ? 1 : 0, uvFor, 2);
 }
 
-// ---------- painted detail: one colour canvas and one roughness/metalness canvas per projection ----------
+// ---------- painted detail per projection: colour, clearcoat/roughness/metalness, and a height canvas that becomes a normal map ----------
 const PX = Math.min(screen.width, screen.height) < 600 ? 448 : 640;   // texels per metre
 function makeLayer(v, flipX) {
   const mk = s => { const c = document.createElement('canvas'); c.width = Math.round(v.w * s); c.height = Math.round(v.h * s); return c; };
-  const cc = mk(PX), oc = mk(PX / 2), g = cc.getContext('2d'), o = oc.getContext('2d');
+  const cc = mk(PX), oc = mk(PX / 2), hc = mk(PX), g = cc.getContext('2d'), o = oc.getContext('2d'), hg = hc.getContext('2d', { willReadFrequently: true });
+  const grey = h => { const q = Math.round(h * 255); return 'rgb(' + q + ',' + q + ',' + q + ')'; };
   const setT = (ctx, s) => flipX ? ctx.setTransform(-s, 0, 0, -s, (v.x0 + v.w) * s, (v.y0 + v.h) * s) : ctx.setTransform(s, 0, 0, -s, -v.x0 * s, (v.y0 + v.h) * s);
-  setT(g, PX); setT(o, PX / 2);
+  setT(g, PX); setT(o, PX / 2); setT(hg, PX);
+  hg.fillStyle = grey(0.5); hg.fillRect(v.x0, v.y0, v.w, v.h);
   // red: clearcoat (off for rubber and shut lines), green: roughness, blue: metalness
   const orm = (r, m) => 'rgb(' + (m === 0 && r >= 0.45 ? 0 : 255) + ',' + Math.round(r * 255) + ',' + Math.round(m * 255) + ')';
   const L = {
-    cc, oc, g,
+    cc, oc, hc, g,
+    hfill(h, path) { hg.beginPath(); path(hg); hg.fillStyle = grey(h); hg.fill(); },              // height: 0.5 is the panel surface
+    hstroke(h, width, path) { hg.beginPath(); path(hg); hg.lineWidth = width; hg.lineJoin = hg.lineCap = 'round'; hg.strokeStyle = grey(h); hg.stroke(); },
+    clear() { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cc.width, cc.height); g.restore(); },
     fill(style, r, m, path, clip) {
       for (const ctx of [g, o]) {
         ctx.save(); if (clip) { ctx.beginPath(); clip(ctx); ctx.clip(); }
@@ -313,7 +348,7 @@ const poly = (pts, close) => c => { pts.forEach((p, i) => i ? c.lineTo(p[0], p[1
 const both = f => { f(1); f(-1); };
 
 const GAP = '#03050c', RUBBER = '#0b0b0c', CHROME = '#e4e6ea';
-const gap = (L, pts, w) => L.stroke(GAP, 0.9, 0, w || 0.007, poly(pts));
+const gap = (L, pts, w) => { L.stroke(GAP, 0.9, 0, w || 0.007, poly(pts)); L.hstroke(0.08, (w || 0.007) * 1.4, poly(pts)); };
 const STRIP_Y0 = 0.478, STRIP_Y1 = 0.512, LAMP_Y0 = 0.615, LAMP_Y1 = 0.728, TAIL_Y0 = 0.70, TAIL_Y1 = 0.885;
 
 function paintSide() {
@@ -324,6 +359,8 @@ function paintSide() {
   L.fill(RUBBER, 0.7, 0, rect(-2.6, STRIP_Y0, archEdge(-AXLE, 0.495, -1, .02), STRIP_Y1));
   L.fill('#09173d', 0.45, 0.6, rrect(archEdge(-AXLE, 0.495, 1, .03), 0.468, archEdge(AXLE, 0.495, -1, .03), 0.522, 0.012));
   L.fill(RUBBER, 0.7, 0, rect(archEdge(-AXLE, 0.495, 1, .045), 0.487, archEdge(AXLE, 0.495, -1, .045), 0.503));
+  L.hfill(0.74, rect(archEdge(AXLE, 0.495, 1, .02), STRIP_Y0, 2.4, STRIP_Y1)); L.hfill(0.74, rect(-2.6, STRIP_Y0, archEdge(-AXLE, 0.495, -1, .02), STRIP_Y1));
+  L.hfill(0.74, rrect(archEdge(-AXLE, 0.495, 1, .03), 0.468, archEdge(AXLE, 0.495, -1, .03), 0.522, 0.012));
   // bumper joints
   gap(L, [[archEdge(AXLE, 0.613, 1, 0), 0.613], [2.4, 0.613]]);
   gap(L, [[archEdge(-AXLE, 0.60, -1, 0), 0.60], [-2.6, 0.60]]);
@@ -336,8 +373,7 @@ function paintSide() {
   // handles
   for (const hx of [-0.045, -1.115]) {
     L.fill('#040813', 0.6, 0.2, rrect(hx - 0.095, 0.782, hx + 0.095, 0.828, 0.02));
-    L.fill(g => { const q = g.createLinearGradient(0, 0.79, 0, 0.822); q.addColorStop(0, '#081433'); q.addColorStop(1, '#16307a'); return q; }, 0.35, 0.62,
-           rrect(hx - 0.085, 0.792, hx + 0.085, 0.820, 0.012));
+    L.hfill(0.2, rrect(hx - 0.095, 0.782, hx + 0.095, 0.828, 0.02));
   }
   // side repeater
   L.fill('#d9861a', 0.15, 0.3, rrect(0.925, 0.664, 0.995, 0.689, 0.008));
@@ -345,12 +381,12 @@ function paintSide() {
   L.fill('#1a1c20', 0.1, 0.9, rect(2.02, LAMP_Y0, 2.4, LAMP_Y1));
   L.fill(g => { const q = g.createLinearGradient(1.93, 0, 2.2, 0); q.addColorStop(0, '#b86a10'); q.addColorStop(.5, '#f0a030'); q.addColorStop(1, '#c97a15'); return q; }, 0.12, 0.35,
          rect(2.035, LAMP_Y0 + 0.01, 2.4, LAMP_Y1 - 0.01));
-  for (let x = 2.05; x < 2.3; x += 0.018) L.stroke('rgba(90,45,5,.45)', 0.12, 0.35, 0.004, poly([[x, LAMP_Y0 + 0.012], [x, LAMP_Y1 - 0.012]]));
+  for (let x = 2.05; x < 2.3; x += 0.018) { const p = poly([[x, LAMP_Y0 + 0.012], [x, LAMP_Y1 - 0.012]]); L.stroke('rgba(90,45,5,.35)', 0.12, 0.35, 0.004, p); L.hstroke(0.36, 0.005, p); }
   // tail lamp wrap-round
   L.fill('#16070a', 0.15, 0.4, rect(-2.6, TAIL_Y0, -2.262, TAIL_Y1));
   L.fill('#9a0d16', 0.12, 0.35, rect(-2.6, TAIL_Y0 + 0.01, -2.274, TAIL_Y1 - 0.01));
   L.fill('#d98a1c', 0.12, 0.35, rect(-2.6, 0.815, -2.274, 0.85));
-  for (let y = TAIL_Y0 + 0.02; y < TAIL_Y1 - 0.012; y += 0.014) L.stroke('rgba(40,0,0,.35)', 0.12, 0.35, 0.003, poly([[-2.6, y], [-2.274, y]]));
+  for (let y = TAIL_Y0 + 0.02; y < TAIL_Y1 - 0.012; y += 0.014) { const p = poly([[-2.6, y], [-2.274, y]]); L.stroke('rgba(40,0,0,.3)', 0.12, 0.35, 0.003, p); L.hstroke(0.36, 0.005, p); }
 
   // side glass
   const top = x => { const g = ghDims(x); return ghTop(x, g.wr, g) - g.rc - 0.02; };
@@ -366,7 +402,7 @@ function paintSide() {
     for (let x = base[0]; x < xTip; x += 0.05) c.lineTo(x, bot(x));
     c.closePath();
   };
-  L.stroke(RUBBER, 0.6, 0, 0.034, dlo);
+  L.stroke(RUBBER, 0.6, 0, 0.034, dlo); L.hstroke(0.66, 0.034, dlo);
   L.cut(dlo);
   L.fill(RUBBER, 0.45, 0, rect(-0.25, bot(-0.21) - 0.01, -0.17, top(-0.21) + 0.012));               // B-pillar
   L.fill(RUBBER, 0.45, 0, poly([[xTip + 0.03, bot(xTip)], [xTip - 0.15, bot(xTip - 0.15)], [xTip - 0.15, top(xTip - 0.15)]], true)); // mirror base
@@ -390,13 +426,13 @@ function paintTop() {
   // bonnet
   L.fill(RUBBER, 0.8, 0, band(0.90, 1.035, 0.2, 1.4, 0.80));                         // scuttle
   gap(L, iso(1.035, 0.2, 1.4, 0.755));
-  both(s => gap(L, [[solveX(1.035, 0.755, 0.2, 1.4), s * 0.755], [1.5, s * 0.725], [2.0, s * 0.665], [2.16, s * 0.60]]));
+  both(s => gap(L, [[solveX(1.035, 0.755, 0.2, 1.4), s * 0.755], [1.5, s * 0.725], [2.0, s * 0.665], [2.2, s * 0.585], [2.27, s * 0.55]]));
   // windscreen
   L.fill(RUBBER, 0.6, 0, band(0.305, 0.955, -0.2, 1.3, 0.80), lateral(-0.2, 1.3, 0.016));
   L.cut(band(0.335, 0.925, -0.2, 1.3, 0.80), lateral(-0.2, 1.3, 0));
   // roof: gutters and sunroof
   both(s => L.stroke(RUBBER, 0.6, 0, 0.012, c => { for (let x = 0.30; x >= -1.06; x -= 0.04) { const z = s * (lim(x, 0.03)); x === 0.30 ? c.moveTo(x, z) : c.lineTo(x, z); } }));
-  L.stroke(GAP, 0.9, 0, 0.006, rrect(-0.50, -0.43, 0.10, 0.43, 0.06));
+  L.stroke(GAP, 0.9, 0, 0.006, rrect(-0.50, -0.43, 0.10, 0.43, 0.06)); L.hstroke(0.1, 0.009, rrect(-0.50, -0.43, 0.10, 0.43, 0.06));
   // rear screen
   L.fill(RUBBER, 0.6, 0, band(-1.725, -1.085, -1.9, -0.5, 0.80), lateral(-1.9, -0.5, 0.016));
   L.cut(band(-1.70, -1.11, -1.9, -0.5, 0.80), lateral(-1.9, -0.5, 0));
@@ -408,56 +444,73 @@ function paintTop() {
 }
 
 function plate(L, y0, y1, label) {
-  L.fill('#0d0d0e', 0.5, 0, rrect(-0.268, y0 - 0.008, 0.268, y1 + 0.008, 0.012));
+  L.fill('#0d0d0e', 0.5, 0, rrect(-0.268, y0 - 0.008, 0.268, y1 + 0.008, 0.012)); L.hfill(0.62, rrect(-0.268, y0 - 0.008, 0.268, y1 + 0.008, 0.012));
   L.fill('#eef0ee', 0.35, 0, rrect(-0.26, y0, 0.26, y1, 0.008));
   L.text(label, 0, (y0 + y1) / 2 - 0.004, (y1 - y0) * 0.72, '#141518');
 }
 
+// Headlamps are real openings: twin round units behind a clear lens whose lower edge follows them.
+const LAMPS = [[0.385, 0.045], [0.525, 0.047]], LAMP_CY = 0.6715;
+const lampOutline = s => {
+  const zi = 0.292, zo = 0.652, pts = [[s * zi, LAMP_Y1 - 0.004], [s * zo, LAMP_Y1 - 0.004]];
+  for (let z = zo; z >= zi - 1e-6; z -= 0.004) {
+    let y = 0.652;
+    for (const [cz] of LAMPS) { const d = Math.abs(z - cz); if (d < 0.056) y = Math.min(y, LAMP_CY - Math.sqrt(0.056 * 0.056 - d * d)); }
+    pts.push([s * z, y]);
+  }
+  return poly(pts, true);
+};
+const kidney = (s, inset) => rrect(Math.min(s * 0.028, s * 0.238) + inset, 0.623 + inset, Math.max(s * 0.028, s * 0.238) - inset, 0.727 - inset, 0.034 - inset * 0.75);
+const INTAKE = rrect(-0.40, 0.245, 0.40, 0.335, 0.03);
+
 function paintFront() {
   const L = makeLayer(ENDV, true);
-  // lower intakes
-  L.fill('#050506', 0.8, 0, rrect(-0.40, 0.245, 0.40, 0.335, 0.03));
-  for (let y = 0.268; y < 0.33; y += 0.022) L.stroke('#1b1c1f', 0.6, 0, 0.006, poly([[-0.385, y], [0.385, y]]));
+  // lower intake (open) and fog lamps
+  L.fill('#050506', 0.8, 0, rrect(-0.425, 0.232, 0.425, 0.348, 0.04)); L.hfill(0.3, rrect(-0.425, 0.232, 0.425, 0.348, 0.04));
+  L.cut(INTAKE);
   both(s => {
-    L.fill('#050506', 0.8, 0, rrect(s * 0.49, 0.25, s * 0.73, 0.335, 0.03));
+    L.fill('#050506', 0.8, 0, rrect(s * 0.49, 0.25, s * 0.73, 0.335, 0.03)); L.hfill(0.3, rrect(s * 0.49, 0.25, s * 0.73, 0.335, 0.03));
     L.fill(g => { const q = g.createRadialGradient(s * 0.61, 0.293, 0.004, s * 0.61, 0.293, 0.07); q.addColorStop(0, '#ffffff'); q.addColorStop(.5, '#aab0b8'); q.addColorStop(1, '#3a3e45'); return q; },
            0.06, 1, rrect(s * 0.535, 0.262, s * 0.685, 0.324, 0.022));
+    L.hfill(0.45, rrect(s * 0.535, 0.262, s * 0.685, 0.324, 0.022));
   });
-  L.fill(RUBBER, 0.7, 0, rect(-1, STRIP_Y0, 1, STRIP_Y1));
+  L.fill(RUBBER, 0.7, 0, rect(-1, STRIP_Y0, 1, STRIP_Y1)); L.hfill(0.74, rect(-1, STRIP_Y0, 1, STRIP_Y1));
   plate(L, 0.385, 0.497, 'E39 · 1999');
-  gap(L, [[-1, 0.613], [1, 0.613]]);
-  both(s => gap(L, [[s * 0.262, 0.613], [s * 0.262, 0.733]]));
-  // kidney grille
+  gap(L, [[-0.262, 0.613], [0.262, 0.613]]);
+  both(s => { gap(L, [[s * 0.66, 0.613], [s * 1, 0.613]]); gap(L, [[s * 0.262, 0.613], [s * 0.262, 0.735]]); });
+  // kidney grille: chrome frames round two openings
   both(s => {
-    const z0 = s * 0.028, z1 = s * 0.238, a = Math.min(z0, z1), b = Math.max(z0, z1);
-    L.fill(g => { const q = g.createLinearGradient(0, 0.623, 0, 0.727); q.addColorStop(0, '#8d9299'); q.addColorStop(.5, '#f4f5f7'); q.addColorStop(1, '#b9bdc4'); return q; },
-           0.07, 1, rrect(a, 0.623, b, 0.727, 0.034));
-    L.fill('#040405', 0.85, 0, rrect(a + 0.013, 0.636, b - 0.013, 0.714, 0.024));
-    for (let i = 1; i < 9; i++) { const z = a + 0.013 + (b - a - 0.026) * i / 9; L.stroke('#6f747c', 0.2, 1, 0.005, poly([[z, 0.640], [z, 0.710]])); }
+    L.fill(g => { const q = g.createLinearGradient(0, 0.623, 0, 0.727); q.addColorStop(0, '#8d9299'); q.addColorStop(.5, '#f4f5f7'); q.addColorStop(1, '#b9bdc4'); return q; }, 0.07, 1, kidney(s, 0));
+    L.hfill(0.9, kidney(s, 0));
+    L.cut(kidney(s, 0.013));
   });
-  // headlamps: twin round units behind one lens, amber indicator at the corner
+  // headlamps
   both(s => {
-    const a = Math.min(s * 0.285, s * 1), b = Math.max(s * 0.285, s * 1);
-    L.fill('#07080a', 0.5, 0, rrect(a, LAMP_Y0 - 0.004, b, LAMP_Y1 + 0.004, 0.02));
-    L.fill(g => { const q = g.createLinearGradient(0, LAMP_Y0, 0, LAMP_Y1); q.addColorStop(0, '#3a3e45'); q.addColorStop(1, '#8a9098'); return q; },
-           0.08, 1, rrect(a + (s > 0 ? 0.008 : 0), LAMP_Y0 + 0.004, b - (s > 0 ? 0 : 0.008), LAMP_Y1 - 0.004, 0.016));
-    for (const [z, r] of [[0.385, 0.046], [0.525, 0.050]]) {
-      L.fill('#15171a', 0.2, 1, circle(s * z, 0.6715, r + 0.004));
-      L.fill(g => { const q = g.createRadialGradient(s * z, 0.6715, 0.002, s * z, 0.6715, r);
-                    q.addColorStop(0, '#ffffff'); q.addColorStop(.22, '#e9eef5'); q.addColorStop(.5, '#9aa2ad'); q.addColorStop(.8, '#d5dae1'); q.addColorStop(1, '#5a6068'); return q; },
-             0.04, 1, circle(s * z, 0.6715, r));
-      L.stroke('rgba(20,22,26,.55)', 0.04, 1, 0.003, circle(s * z, 0.6715, r * 0.45));
-    }
-    const ia = Math.min(s * 0.66, s * 1), ib = Math.max(s * 0.66, s * 1);
+    const ia = Math.min(s * 0.655, s * 1), ib = Math.max(s * 0.655, s * 1);
+    L.fill('#07080a', 0.5, 0, rect(ia, LAMP_Y0, ib, LAMP_Y1));
     L.fill(g => { const q = g.createLinearGradient(s * 0.66, 0, s * 0.9, 0); q.addColorStop(0, '#f0a030'); q.addColorStop(1, '#b86a10'); return q; },
-           0.12, 0.35, rrect(ia, LAMP_Y0 + 0.01, ib, LAMP_Y1 - 0.01, 0.012));
+           0.12, 0.35, rect(Math.min(s * 0.663, s * 1), LAMP_Y0 + 0.01, Math.max(s * 0.663, s * 1), LAMP_Y1 - 0.01));
+    for (let z = 0.68; z < 1; z += 0.018) L.hstroke(0.36, 0.005, poly([[s * z, LAMP_Y0 + 0.012], [s * z, LAMP_Y1 - 0.012]]));
+    L.stroke(RUBBER, 0.6, 0, 0.014, lampOutline(s)); L.hstroke(0.3, 0.014, lampOutline(s));
+    L.cut(lampOutline(s));
   });
+  return L;
+}
+function paintFrontBack() {            // what sits a few centimetres behind the openings in the nose
+  const L = makeLayer(ENDV, true); L.clear();
+  both(s => { L.fill('#30343a', 0.22, 1, rrect(Math.min(s * 0.25, s * 0.72), 0.585, Math.max(s * 0.25, s * 0.72), 0.745, 0.02)); L.fill('#020203', 0.9, 0, kidney(s, -0.03)); });
+  L.fill('#020203', 0.9, 0, rrect(-0.45, 0.22, 0.45, 0.36, 0.03));
+  return L;
+}
+function paintLens() {
+  const L = makeLayer(ENDV, true); L.clear();
+  both(s => L.fill('#ffffff', 0.02, 0, lampOutline(s)));
   return L;
 }
 
 function paintRear() {
   const L = makeLayer(ENDV, false);
-  L.fill(RUBBER, 0.7, 0, rect(-1, STRIP_Y0, 1, STRIP_Y1));
+  L.fill(RUBBER, 0.7, 0, rect(-1, STRIP_Y0, 1, STRIP_Y1)); L.hfill(0.74, rect(-1, STRIP_Y0, 1, STRIP_Y1));
   gap(L, [[-1, 0.60], [1, 0.60]]);
   both(s => gap(L, [[s * 0.70, 0.60], [s * 0.70, 1.05]]));
   both(s => {
@@ -468,30 +521,48 @@ function paintRear() {
     L.fill('#d98a1c', 0.12, 0.35, rect(o0 + (s > 0 ? 0.008 : 0), 0.815, o1 - (s > 0 ? 0 : 0.008), 0.85));
     L.fill('#9a0d16', 0.12, 0.35, rect(i0 + 0.008, TAIL_Y0 + 0.01, i1 - 0.008, 0.82));
     L.fill('#e6e2dc', 0.12, 0.3, rect(Math.min(s * 0.43, s * 0.56), TAIL_Y0 + 0.02, Math.max(s * 0.43, s * 0.56), 0.775));
-    for (let y = TAIL_Y0 + 0.02; y < TAIL_Y1 - 0.012; y += 0.014) L.stroke('rgba(40,0,0,.35)', 0.12, 0.35, 0.003, poly([[o0, y], [o1, y]]));
+    L.hstroke(0.25, 0.01, rect(o0, TAIL_Y0, o1, TAIL_Y1)); L.hstroke(0.25, 0.01, rect(i0, TAIL_Y0, i1, 0.83));
+    for (let y = TAIL_Y0 + 0.02; y < TAIL_Y1 - 0.012; y += 0.014) { const p = poly([[o0, y], [o1, y]]); L.stroke('rgba(40,0,0,.3)', 0.12, 0.35, 0.003, p); L.hstroke(0.36, 0.005, p); }
     gap(L, [[s * 0.70, TAIL_Y0], [s * 0.70, TAIL_Y1]], 0.006);
     L.fill('#8a0c14', 0.2, 0.2, rrect(Math.min(s * 0.56, s * 0.76), 0.418, Math.max(s * 0.56, s * 0.76), 0.442, 0.006));
   });
-  L.fill('#0a0a0b', 0.5, 0, rrect(-0.31, 0.822, 0.31, 0.85, 0.01));        // handle strip with plate lamps
-  L.fill('#050c20', 0.5, 0.4, rrect(-0.30, 0.685, 0.30, 0.815, 0.012));   // plate recess
+  L.fill('#0a0a0b', 0.5, 0, rrect(-0.31, 0.822, 0.31, 0.85, 0.01)); L.hfill(0.8, rrect(-0.31, 0.822, 0.31, 0.85, 0.01));        // handle strip with plate lamps
+  L.fill('#050c20', 0.5, 0.4, rrect(-0.30, 0.685, 0.30, 0.815, 0.012)); L.hfill(0.3, rrect(-0.30, 0.685, 0.30, 0.815, 0.012));   // plate recess
   plate(L, 0.695, 0.805, 'E39 · 1999');
   return L;
 }
 
 // ---------- materials ----------
+function normalFromHeight(hc, strength) {
+  const w = hc.width, h = hc.height, src = hc.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = document.createElement('canvas'); out.width = w; out.height = h;
+  const og = out.getContext('2d'), img = og.createImageData(w, h), d = img.data, k = strength / 255;
+  for (let y = 0; y < h; y++) {
+    const yu = Math.max(0, y - 1) * w, yd = Math.min(h - 1, y + 1) * w, yy = y * w;
+    for (let x = 0; x < w; x++) {
+      const nx = -(src[(yy + Math.min(w - 1, x + 1)) * 4] - src[(yy + Math.max(0, x - 1)) * 4]) * k, ny = (src[(yd + x) * 4] - src[(yu + x) * 4]) * k;
+      const l = 1 / Math.sqrt(nx * nx + ny * ny + 1), i = (yy + x) * 4;
+      d[i] = (nx * l * .5 + .5) * 255; d[i + 1] = (ny * l * .5 + .5) * 255; d[i + 2] = (l * .5 + .5) * 255; d[i + 3] = 255;
+    }
+  }
+  og.putImageData(img, 0, 0);
+  return out;
+}
 function layerMaterial(L, aniso, alphaTest) {
+  const nm = new T.CanvasTexture(normalFromHeight(L.hc, 2.5)); nm.anisotropy = aniso;
   const map = new T.CanvasTexture(L.cc); map.colorSpace = T.SRGBColorSpace; map.anisotropy = aniso;
   const orm = new T.CanvasTexture(L.oc); orm.anisotropy = aniso;
-  return new T.MeshPhysicalMaterial({ map, roughnessMap: orm, metalnessMap: orm, clearcoatMap: orm, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.04,
-                                      envMapIntensity: 1.15, alphaTest: alphaTest || 0 });
+  return new T.MeshPhysicalMaterial({ map, roughnessMap: orm, metalnessMap: orm, clearcoatMap: orm, normalMap: nm, clearcoatNormalMap: nm, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.04,
+                                      envMapIntensity: 1.0, alphaTest: alphaTest || 0 });
 }
 
 // ---------- wheels ----------
 function makeWheel(mats) {
   const g = new T.Group(), hw = TYRE_W / 2;
   const prof = [[.208, -hw + .012], [.235, -hw + .002], [.285, -hw], [.310, -hw + .008], [.322, -hw + .028], [.327, -hw + .052],
+                ...[-.042, -.014, .014, .042].flatMap(a => [[.327, a - .0065], [.3195, a - .0045], [.3195, a + .0045], [.327, a + .0065]]),
                 [.327, hw - .052], [.322, hw - .028], [.310, hw - .008], [.285, hw], [.235, hw - .002], [.208, hw - .012]].map(p => new T.Vector2(p[0], p[1]));
-  const tyre = new T.Mesh(new T.LatheGeometry(prof, 72), mats.rubber); g.add(tyre);
+  const tyre = new T.Mesh(new T.LatheGeometry(prof, 96), mats.rubber); g.add(tyre);
   const barrel = new T.Mesh(new T.CylinderGeometry(.203, .203, TYRE_W - .02, 48, 1, true), mats.barrel); g.add(barrel);
   const lip = new T.Mesh(new T.TorusGeometry(.207, .007, 10, 64), mats.alloy); lip.rotation.x = Math.PI / 2; lip.position.y = hw - .012; g.add(lip);
   // face: disc with ten windows, extruded
@@ -524,15 +595,15 @@ function makeEnvironment(renderer) {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const lat = ((j + .5) / h - .5) * Math.PI, lon = ((i + .5) / w - .5) * 2 * Math.PI;
     const dy = Math.sin(lat), c = Math.cos(lat), dx = c * Math.cos(lon), dz = c * Math.sin(lon);
-    let v = dy < 0 ? 0.03 + 0.06 * ss(-0.5, 0, dy) : 0.10 + 0.16 * dy;                    // floor, then walls up to ceiling
-    v += 0.08 * Math.exp(-sq(dy / 0.07));                                                 // horizon glow
+    let v = dy < 0 ? 0.02 + 0.03 * ss(-0.5, 0, dy) : 0.035 + 0.07 * dy;                    // floor, then walls up to ceiling
+    v += 0.03 * Math.exp(-sq(dy / 0.07));                                                 // horizon glow
     if (dy > 0.12) {                                                                      // overhead softbox, long axis along the car
       const px = dx / dy, pz = dz / dy;
-      v += 4 * (1 - ss(1.2, 2.4, Math.abs(px))) * (1 - ss(0.18, 0.55, Math.abs(pz)));
+      v += 4 * (1 - ss(0.7, 1.4, Math.abs(px))) * (1 - ss(0.18, 0.55, Math.abs(pz)));
     }
     const deg = lat * 180 / Math.PI, sideness = Math.abs(dz) / Math.max(1e-6, c);
     v += 2.6 * ss(0.55, 0.8, sideness) * ss(8, 10, deg) * (1 - ss(15, 18, deg));            // strip lights along both sides
-    v += 0.45 * (1 - ss(0.25, 0.45, sideness)) * ss(14, 18, deg) * (1 - ss(34, 40, deg));  // panels front and rear
+    v += 0.9 * (1 - ss(0.2, 0.4, sideness)) * ss(20, 23, deg) * (1 - ss(27, 31, deg));  // panels front and rear
     const o = (j * w + i) * 4;
     data[o] = hf(v * 1.0); data[o + 1] = hf(v * 1.0); data[o + 2] = hf(v * 1.04); data[o + 3] = hf(1);
   }
@@ -563,14 +634,23 @@ Object.assign(key.shadow.camera, { left: -3.6, right: 3.6, top: 3.6, bottom: -3.
 scene.add(key);
 
 const aniso = renderer.capabilities.getMaxAnisotropy();
-const LS = paintSide(), LT = paintTop(), LF = paintFront(), LR = paintRear();
-const mSide = layerMaterial(LS, aniso, 0.5), mTop = layerMaterial(LT, aniso, 0.5), mFront = layerMaterial(LF, aniso), mRear = layerMaterial(LR, aniso);
+const LS = paintSide(), LT = paintTop(), LF = paintFront(), LR = paintRear(), LB = paintFrontBack(), LL = paintLens();
+const mSide = layerMaterial(LS, aniso, 0.5), mTop = layerMaterial(LT, aniso, 0.5), mFront = layerMaterial(LF, aniso, 0.5), mRear = layerMaterial(LR, aniso);
 const mUnder = new T.MeshStandardMaterial({ color: 0x08090a, roughness: 0.95, metalness: 0 });
-const mPaint = new T.MeshPhysicalMaterial({ color: PAINT, roughness: 0.30, metalness: 0.50, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.15 });
+const mPaint = new T.MeshPhysicalMaterial({ color: PAINT, roughness: 0.30, metalness: 0.50, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.0 });
 const mDark = new T.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.9, metalness: 0, envMapIntensity: 0.3, side: T.BackSide });
-const mGlass = new T.MeshPhysicalMaterial({ color: 0x0a1410, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.6, envMapIntensity: 1.5, depthWrite: false });
+const mGlass = new T.MeshPhysicalMaterial({ color: 0x0a1410, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.68, envMapIntensity: 1.0, depthWrite: false });
+const mHidden = new T.MeshBasicMaterial({ visible: false });
+const mBack = layerMaterial(LB, aniso, 0.5);
+const lensMap = new T.CanvasTexture(LL.cc); lensMap.colorSpace = T.SRGBColorSpace;
+const mLens = new T.MeshPhysicalMaterial({ map: lensMap, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.2, alphaTest: 0.05, envMapIntensity: 2.2, depthWrite: false });
+const mChrome = new T.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 });
+const mChromeIn = new T.MeshStandardMaterial({ color: 0xdfe2e6, roughness: 0.08, metalness: 1, side: T.DoubleSide, envMapIntensity: 1.6 });
+const mSlat = new T.MeshStandardMaterial({ color: 0x8e9299, roughness: 0.3, metalness: 1 });
+const mBulb = new T.MeshPhysicalMaterial({ color: 0xcfd8e2, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.6, envMapIntensity: 2.5 });
+const mBrake = new T.MeshStandardMaterial({ color: 0x5a0508, emissive: 0x2a0103, roughness: 0.3 });
 const mTrim = new T.MeshStandardMaterial({ color: 0x0f1012, roughness: 0.85, envMapIntensity: 0.3 });
-const mLeather = new T.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.7, envMapIntensity: 0.25 });
+const mLeather = new T.MeshStandardMaterial({ color: 0x131416, roughness: 0.7, envMapIntensity: 0.25 });
 const wheelMats = {
   rubber: new T.MeshStandardMaterial({ color: 0x101011, roughness: 0.88 }),
   alloy: new T.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.26, metalness: 1, envMapIntensity: 1.1 }),
@@ -583,10 +663,49 @@ const wheelMats = {
 const car = new T.Group(); scene.add(car);
 const add = (geo, mat, opt) => { const m = new T.Mesh(geo, mat); if (opt) opt(m); car.add(m); return m; };
 const box = (sx, sy, sz, x, y, z, mat, rz) => add(new T.BoxGeometry(sx, sy, sz), mat, m => { m.position.set(x, y, z); if (rz) m.rotation.z = rz; });
+function roundedBox(sx, sy, sz, r) {
+  const b = Math.min(r, sz / 2 - 1e-4) * 0.7, w = sx / 2 - b, h = sy / 2 - b, rr = Math.max(1e-4, Math.min(r - b * 0.5, w, h)), s = new T.Shape();
+  s.moveTo(-w + rr, -h); s.lineTo(w - rr, -h); s.absarc(w - rr, -h + rr, rr, -Math.PI / 2, 0, false); s.lineTo(w, h - rr); s.absarc(w - rr, h - rr, rr, 0, Math.PI / 2, false);
+  s.lineTo(-w + rr, h); s.absarc(-w + rr, h - rr, rr, Math.PI / 2, Math.PI, false); s.lineTo(-w, -h + rr); s.absarc(-w + rr, -h + rr, rr, Math.PI, Math.PI * 1.5, false);
+  const d = sz - 2 * b, g = new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -d / 2); return g;
+}
+const rbox = (sx, sy, sz, r, x, y, z, mat, rz) => add(roundedBox(sx, sy, sz, r), mat, m => { m.position.set(x, y, z); if (rz) m.rotation.z = rz; });
 
 const bodyGeo = buildBody(), ghGeo = buildGreenhouse();
 add(bodyGeo, [mSide, mTop, mFront, mRear, mUnder], m => { m.castShadow = true; });
 add(bodyGeo, mDark);                                                    // inside of the shell
+add(bodyGeo, [mHidden, mHidden, mBack, mHidden, mHidden], m => { m.position.x = -0.045; });   // lamp housings and grille cavity
+add(bodyGeo, [mHidden, mHidden, mLens, mHidden, mHidden], m => { m.position.x = -0.002; m.renderOrder = 2; });
+
+// headlamp units
+for (const s of [1, -1]) LAMPS.forEach(([z, r], i) => {
+  const x0 = surfaceX(LAMP_CY, s * z) - 0.02;
+  add(new T.SphereGeometry(r, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mChromeIn, m => { m.rotation.z = Math.PI / 2; m.scale.y = 0.85; m.position.set(x0, LAMP_CY, s * z); });
+  add(new T.TorusGeometry(r, 0.004, 8, 40), mChrome, m => { m.rotation.y = Math.PI / 2; m.position.set(x0, LAMP_CY, s * z); });
+  add(new T.SphereGeometry(i ? 0.024 : 0.012, 20, 14), i ? mBulb : mChrome, m => m.position.set(x0 - (i ? 0.014 : 0.022), LAMP_CY, s * z));
+});
+// grille slats, intake bars
+for (const s of [1, -1]) for (let i = 1; i < 9; i++) {
+  const z = s * (0.041 + 0.184 * i / 9);
+  add(new T.BoxGeometry(0.02, 0.084, 0.0045), mSlat, m => { m.position.set(surfaceX(0.675, z) - 0.022, 0.675, z); m.rotation.z = 0.22; });
+}
+for (const y of [0.268, 0.29, 0.312]) box(0.02, 0.006, 0.79, surfaceX(y, 0) - 0.024, y, 0, mTrim);
+// door handles
+for (const hx of [-0.045, -1.115]) for (const s of [1, -1]) {
+  const zs = bodyShape(hx).zSide(0.806);
+  add(roundedBox(0.17, 0.026, 0.02, 0.009), mPaint, m => m.position.set(hx, 0.806, s * (zs + 0.003)));
+}
+// wipers, parked along the base of the screen
+const wipe = (z0, z1) => {
+  const P = z => { const x = solveX(0.895, z, -0.2, 1.3); return new T.Vector3(x, ghTop(x, z, ghDims(x)) + 0.012, z); };
+  for (let i = 0; i < 4; i++) {
+    const a = P(z0 + (z1 - z0) * i / 4), b = P(z0 + (z1 - z0) * (i + 1) / 4), d = b.clone().sub(a);
+    add(new T.BoxGeometry(d.length() + 0.004, 0.012, 0.02), mTrim, m => { m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), d.normalize()); });
+  }
+};
+wipe(-0.60, -0.04); wipe(0.02, 0.56);
+{ const x = solveX(-1.135, 0, -1.9, -0.5); box(0.02, 0.016, 0.30, x - 0.012, ghTop(x, 0, ghDims(x)) - 0.04, 0, mBrake); }   // high-level brake lamp
 add(ghGeo, [mSide, mTop], m => { m.castShadow = true; });
 const liner = [new T.MeshStandardMaterial({ map: mSide.map, color: 0x26272a, roughness: 0.9, envMapIntensity: 0.3, alphaTest: 0.5, side: T.BackSide }),
                new T.MeshStandardMaterial({ map: mTop.map, color: 0x26272a, roughness: 0.9, envMapIntensity: 0.3, alphaTest: 0.5, side: T.BackSide })];
@@ -595,18 +714,18 @@ add(ghGeo, mGlass, m => { const s = 0.992, cx = GH_XC, cy = 1.15; m.scale.set(s,
 
 // interior
 box(2.7, 0.04, 1.5, -0.45, 0.30, 0, mTrim);                             // floor
-box(0.46, 0.24, 1.46, 0.74, 0.80, 0, mTrim);                            // dashboard
+rbox(1.46, 0.24, 0.46, 0.07, 0.74, 0.80, 0, mTrim).rotation.y = Math.PI / 2;                            // dashboard
 box(0.16, 0.07, 0.36, 0.58, 0.94, -0.37, mTrim);                        // instrument cowl
 add(new T.TorusGeometry(0.185, 0.017, 10, 40), mTrim, m => { m.position.set(0.40, 0.905, -0.37); m.rotation.set(0, Math.PI / 2, 0); m.rotateX(-0.38); });
 box(0.9, 0.22, 0.22, 0.05, 0.42, 0, mTrim);                             // centre console
 for (const z of [-0.37, 0.37]) {
-  box(0.50, 0.14, 0.50, -0.10, 0.50, z, mLeather);
-  box(0.13, 0.62, 0.50, -0.40, 0.82, z, mLeather, 0.22);
-  box(0.09, 0.17, 0.26, -0.49, 1.19, z, mLeather, 0.22);
-  box(0.08, 0.12, 0.24, -1.37, 1.09, z, mLeather, 0.3);
+  rbox(0.50, 0.14, 0.50, 0.05, -0.10, 0.50, z, mLeather);
+  rbox(0.13, 0.62, 0.50, 0.05, -0.40, 0.82, z, mLeather, 0.22);
+  rbox(0.09, 0.17, 0.26, 0.04, -0.49, 1.19, z, mLeather, 0.22);
+  rbox(0.08, 0.12, 0.24, 0.035, -1.37, 1.09, z, mLeather, 0.3);
 }
-box(0.50, 0.14, 1.34, -1.03, 0.52, 0, mLeather);
-box(0.13, 0.56, 1.34, -1.30, 0.80, 0, mLeather, 0.3);
+rbox(0.50, 0.14, 1.34, 0.05, -1.03, 0.52, 0, mLeather);
+rbox(0.13, 0.56, 1.34, 0.05, -1.30, 0.80, 0, mLeather, 0.3);
 box(0.52, 0.03, 1.52, -1.60, 0.975, 0, mTrim);                          // parcel shelf
 
 // wheels, arch liners
@@ -623,13 +742,14 @@ for (const s of [1, -1]) {
   add(new T.CircleGeometry(1, 24), wheelMats.alloy, m => { m.scale.set(0.088, 0.05, 1); m.rotation.y = -Math.PI / 2; m.position.set(0.745, 0.985, s * 0.96); });
 }
 // exhaust
-const mChrome = new T.MeshStandardMaterial({ color: 0xd8dade, roughness: 0.12, metalness: 1 });
-for (const z of [-0.40, -0.475]) add(new T.CylinderGeometry(0.03, 0.03, 0.16, 24, 1, true), mChrome, m => { m.material.side = T.DoubleSide; m.rotation.z = Math.PI / 2; m.position.set(X_R + 0.12, 0.292, z); });
+for (const z of [-0.40, -0.475]) add(new T.CylinderGeometry(0.03, 0.03, 0.16, 24, 1, true), mChromeIn, m => { m.rotation.z = Math.PI / 2; m.position.set(X_R + 0.12, 0.292, z); });
 
+// polished floor: a mirrored copy of the car shows faintly through it
+const mirror = car.clone(true); mirror.scale.y = -1; mirror.traverse(o => { o.castShadow = false; }); scene.add(mirror);
 // floor: fades out towards the edge so it meets the page background
 const fadeC = document.createElement('canvas'); fadeC.width = fadeC.height = 256;
 { const g = fadeC.getContext('2d'), q = g.createRadialGradient(128, 128, 20, 128, 128, 128); q.addColorStop(0, '#fff'); q.addColorStop(.45, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, 256, 256); }
-const floor = new T.Mesh(new T.CircleGeometry(13, 64), new T.MeshStandardMaterial({ color: 0x0f1013, roughness: 0.55, metalness: 0, alphaMap: new T.CanvasTexture(fadeC), transparent: true, envMapIntensity: 0.35 }));
+const floor = new T.Mesh(new T.CircleGeometry(13, 64), new T.MeshStandardMaterial({ color: 0x0f1013, roughness: 0.55, metalness: 0, alphaMap: new T.CanvasTexture(fadeC), transparent: true, opacity: 0.9, envMapIntensity: 0.35 }));
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 // contact shadow under the car
 const csC = document.createElement('canvas'); csC.width = 512; csC.height = 256;
